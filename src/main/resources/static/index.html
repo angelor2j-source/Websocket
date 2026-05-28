@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>WebSocket Privado P2P</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/sockjs-client/1.6.1/sockjs.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 30px; background-color: #f4f4f9; }
+        #chat-box { width: 400px; height: 300px; border: 1px solid #ccc; background: white; padding: 10px; overflow-y: scroll; margin-bottom: 10px; border-radius: 5px; }
+        input { width: 300px; padding: 8px; border: 1px solid #ccc; border-radius: 4px; }
+        button { padding: 8px 15px; background-color: #008CBA; color: white; border: none; border-radius: 4px; cursor: pointer; }
+        button:hover { background-color: #007B9A; }
+        .rol { font-weight: bold; color: #333; margin-bottom: 10px; }
+    </style>
+</head>
+<body>
+
+<h2>Chat Privado (P2P)</h2>
+<div class="rol" id="miRol">Identificándote...</div>
+<div id="chat-box"></div>
+
+<input type="text" id="mensajeInput" placeholder="Escribe un mensaje privado..." />
+<button onclick="enviarMensajePrivado()">Enviar</button>
+
+<script>
+    let stompClient = null;
+    let miNombre = "";
+    let miDestino = "";
+
+    function configurarRoles() {
+        miNombre = prompt("¿Quién eres? Escribe exactamente: Pagina1 o Pagina2");
+
+        if (miNombre === "Pagina1") {
+            miDestino = "Pagina2";
+        } else if (miNombre === "Pagina2") {
+            miDestino = "Pagina1";
+        } else {
+            alert("Invalido. Escribe Pagina1 o Pagina2");
+            return;
+        }
+
+        document.getElementById('miRol').textContent = `Tú eres: ${miNombre} ➔ Enviando a: ${miDestino}`;
+        conectar();
+    }
+
+    function conectar() {
+        const socket = new SockJS('/ws-conexion');
+        stompClient = Stomp.over(socket);
+        stompClient.debug = null; // Mantiene la consola limpia
+
+        stompClient.connect({}, function (frame) {
+            console.log('Conectado como: ' + miNombre);
+
+            // 1. Extraemos el Session ID real que SockJS generó para esta pestaña
+            const urlPartes = socket._transport.url.split("/");
+            const miSessionId = urlPartes[urlPartes.length - 2];
+            console.log("Mi Session ID detectado es: " + miSessionId);
+
+            // 2. Registramos el usuario en el backend
+            stompClient.send("/app/registrar", {}, miNombre);
+
+            // 3. Nos suscribimos de manera exacta a nuestro canal de sesión sin usar alias genéricos
+            const miCanalPrivado = '/user/' + miSessionId;
+
+            stompClient.subscribe(miCanalPrivado, function (respuesta) {
+                mostrarMensaje(`${miDestino}: ${respuesta.body}`);
+            });
+        });
+    }
+
+    function enviarMensajePrivado() {
+        const input = document.getElementById('mensajeInput');
+        const mensaje = input.value;
+
+        if(mensaje.trim() !== "" && stompClient !== null) {
+            const payload = {
+                destino: miDestino,
+                mensaje: mensaje
+            };
+
+            stompClient.send("/app/enviar-privado", {}, JSON.stringify(payload));
+            mostrarMensaje(`Tú: ${mensaje}`);
+            input.value = '';
+        }
+    }
+
+    function mostrarMensaje(mensaje) {
+        const chatBox = document.getElementById('chat-box');
+        const p = document.createElement('p');
+        p.textContent = mensaje;
+        chatBox.appendChild(p);
+        chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    configurarRoles();
+</script>
+</body>
+</html>
